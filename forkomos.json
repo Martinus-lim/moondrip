@@ -1,0 +1,12 @@
+{
+  "device": "mobile",
+  "genres": [
+    "puzzle"
+  ],
+  "orientation": "any",
+  "multiplayer": false,
+  "summary": "First release",
+  "description": "A calm hand-drawn idle puzzle in a sketchbook. One swipe moves Lumi and mirror twin Imul together: push star blocks into sockets on both pages to light lanterns, and lit lanterns keep collecting moon drops while you are away. Spend drops on 6 permanent upgrades and wash away the ink blot Smudge in 3 boss fights. 18 solver-checked stages, 4 languages. All graphics, fonts and sounds are made in code.",
+  "serveDir": "/game",
+  "requestedAt": "2026-12-12T17:18:22Z"
+}
