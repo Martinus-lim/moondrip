@@ -5267,7 +5267,7 @@ const Input = {
     const sd = adx >= ady ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
     if (Math.max(adx, ady) >= th) {
       Game.swipeFx = { x0: P.ax, y0: P.ay, x1: p.x, y1: p.y, t: 0, steps: P.steps + 1 }; Input.log.swipes++;
-      Game.screenDir(sd); P.steps++; P.tStep = Game.rt; P.ax = p.x; P.ay = p.y;
+      Game.screenDir(sd, P.steps > 0 ? { g: P.g } : null); if (!P.steps) P.g = Game.gest; P.steps++; P.tStep = Game.rt; P.ax = p.x; P.ay = p.y;
     } else if (P.steps === 0 && Math.max(adx, ady) >= 6 / L.s) Game.setGhost(Layout.screenToDir(L, sd), 1, true);   // 끌기 시작: 갈 곳을 캐릭터 자리에 미리 보여 준다
   },
   up(e) {
@@ -5592,7 +5592,7 @@ const SD_VEC = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] };
 const Game = {
   SCREENS: ['title', 'map', 'play', 'pause', 'result', 'ending'], OVERLAYS: ['away', 'settings', 'confirm', 'shop', 'guide'],
   state: 'boot', overlay: null, ovBack: null, ovT: 0, since: 0, rt: 0, lockT: 0, skew: 0, trans: null,
-  ses: null, stage: 0, anim: null, dt: 0, dtG: 0, hold: 0, intro: 0, endT: 0, ended: false, buf: null, chain: null, trail: '', stepN: 0,
+  ses: null, stage: 0, anim: null, dt: 0, dtG: 0, hold: 0, intro: 0, endT: 0, ended: false, buf: null, bufG: 0, gest: 0, chain: null, trail: '', stepN: 0,
   vis: null, plateIdx: null, rot: null, face: ['down', 'down'], heroMem: [{}, {}], heroV: [{}, {}], objV: [], trails: {}, bossMem: {}, boss: null, bossHpShown: 0, shine: 0,
   ghost: null, ghostUser: false, focus: null, tut: null, hand: null, swipeFx: null, eraseFx: null, beams: [], links: [], inkShown: 0, inkFlash: 0, inkPop: Spring(260, 14), warnedInk: false,
   openSeen: 0, fireT: 0, chapter: 1, res: null, away: null, guideStep: 0, endPage: 0, moonShown: 0, acc: 0, saveT: 0, jarPop: Spring(200, 12), drops: [], dropT: 0, dropK: 0, bought: null, deny: null, emitT: [0, 0, 0],
@@ -5768,9 +5768,12 @@ const Game = {
     const ses = Game.ses;
     if (ses.erasers <= 0) { Msg.push('m_noEraser', { secs: 1.8, warn: true }); Sound.play('uiDeny'); return false; }
     const snap = Game.grab(); Game.finishAnim(true); Tween.clear('play'); Game.buf = null; Game.chain = null; Game.ghost = null; const S0 = ses.S;
+    /* 손동작 하나(칸 탭 이어 걷기·손가락을 댄 채 끌기)로 간 걸음은 지우개 하나로 통째로 되돌린다 — 앞 걸음에서 민 상자가 그대로 남지 않게 */
+    const GID = ses.gid || (ses.gid = []), g = GID[ses.hist.length - 1];
     if (!Sim.undo(ses)) return false;
+    let n = 1; while (g != null && ses.hist.length && GID[ses.hist.length - 1] === g) { ses.S = ses.hist.pop(); n++; } GID.length = ses.hist.length;
     Game.unstick(); Game.search();
-    Game.trail = Game.trail.slice(0, -1); Game.syncVis(false); Game.beams.length = 0; Game.links.length = 0;
+    Game.trail = Game.trail.slice(0, -n); Game.syncVis(false); Game.beams.length = 0; Game.links.length = 0;
     if (snap) Game.eraseFx = { t: 0, dur: FX.anim.undo, snap, n: 3, seed: ses.hist.length + 1, size: 40, focus: Game.changedBox(S0, ses.S) };
     for (let b = 0; b < 2; b++) Parts.emit('erase', Game.cx(b, ses.S.hero[b]), Game.cy(b, ses.S.hero[b]), {});
     try { Vfx.reset(); } catch (e) { View.note('fx reset', e); }
@@ -5782,14 +5785,15 @@ const Game = {
   dirInput(d, o) {
     if (Game.state !== 'play' || Game.overlay || Game.trans || Game.lockT > 0 || !Game.ses || Game.ses.S.res || !(d >= 0 && d <= 3)) return false;
     if (!(o && o.chain)) Game.chain = null;
-    const A = Game.anim; if (A && A.t < A.lock) { Game.buf = d; return true; }
-    Game.turn(d, o); return true;
+    const g = o && o.g != null ? o.g : ++Game.gest;
+    const A = Game.anim; if (A && A.t < A.lock) { Game.buf = d; Game.bufG = g; return true; }
+    Game.turn(d, Object.assign({}, o, { g })); return true;
   },
-  screenDir(sd) { return Game.dirInput(Layout.screenToDir(View.L, sd)); },
+  screenDir(sd, o) { return Game.dirInput(Layout.screenToDir(View.L, sd), o); },
   /* 칸 누르기: 그 보드의 캐릭터 기준으로 한 걸음, 같은 줄의 먼 칸이면 이어 걷기 */
   tapCell(b, u, v) {
     if (Game.state !== 'play' || !Game.ses || Game.ses.S.res) return false; const S = Game.ses.S, td = Sim.tapDir(S, b, v * S.L.U + u); if (!td) return false;
-    const ok = Game.dirInput(td.d); if (ok && td.steps > 1) Game.chain = { d: td.d, left: td.steps - 1, b }; return ok;
+    const ok = Game.dirInput(td.d); if (ok && td.steps > 1) Game.chain = { d: td.d, left: td.steps - 1, b, g: Game.gest }; return ok;
   },
   turn(d, o) {
     if (Game.state !== 'play' || !Game.ses || Game.ses.S.res) return null;
@@ -5797,6 +5801,7 @@ const Game = {
     const ses = Game.ses, prev = ses.S, r = Sim.move(ses, d);
     Game.ghost = null; Game.buf = null; Game.anim = Game.buildAnim(r.ev, !!(o && o.chain)); Game.stepN++;
     if (r.ok) {
+      (ses.gid || (ses.gid = []))[ses.hist.length - 1] = o && o.g != null ? o.g : ++Game.gest;
       Game.trail += DIR_CH[d]; Game.keepBoss(); const S = ses.S;
       if (S.res) Game.settle(S, prev);
       else if (!Game.warnedInk && S.ink <= Math.max(2, Math.ceil(ses.inkMax * CONFIG.inkLowAt))) { Game.warnedInk = true; Msg.push('m_inkLow', { secs: 2.4, warn: true, prio: 1 }); Sound.play('inkLow', { delay: 0.15 }); }
@@ -5985,8 +5990,8 @@ const Game = {
         Game.anim = null; for (let k = 0; k < v.popT.length; k++) v.popT[k] = 0;
         if (A.popN > 0) Sound.play('budBloom', { delay: 0.05 });      // 터진 봉오리가 다시 핀다 (vis.pop 이 rebloom 동안 1 → 0)
         if (!Game.ses.S.res && Game.state === 'play') {
-          if (Game.buf != null) { const d = Game.buf; Game.buf = null; Game.turn(d); }
-          else if (Game.chain) { const C = Game.chain, h0 = S.hero[C.b]; if (C.left > 0) { C.left--; const r = Game.turn(C.d, { chain: true }); if (!r || !r.ok || Game.ses.S.hero[C.b] === h0) Game.chain = null; } else Game.chain = null; }
+          if (Game.buf != null) { const d = Game.buf; Game.buf = null; Game.turn(d, { g: Game.bufG }); }
+          else if (Game.chain) { const C = Game.chain, h0 = S.hero[C.b]; if (C.left > 0) { C.left--; const r = Game.turn(C.d, { chain: true, g: C.g }); if (!r || !r.ok || Game.ses.S.hero[C.b] === h0) Game.chain = null; } else Game.chain = null; }
         }
       }
     }
